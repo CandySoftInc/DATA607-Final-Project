@@ -1,0 +1,454 @@
+---
+title: "DATA607 Final Project: Economic Loss in  World wide Disaster Events"
+author: "Ziaul Hoque"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: true
+    toc_depth: '3'
+  html_document:
+    toc: true
+    toc_float: true
+    toc_location: left
+    toc_depth: 3
+    number_sections: true
+editor_options:
+  markdown:
+    wrap: 72
+---
+
+# Abstract
+
+This dataset relevant to World wide disaster occurrences documented
+between 2023 and 2025. Recent worldwide natural disaster events like
+earthquake, hurricane, wildfire etc. really concern me and I am excited
+to work on this dataset. This dataset contains important characteristics
+such the type of disaster, location, degree of severity, number of
+victims, financial losses, and emergency response timings are all
+captured here and also gives an opportunity to working with enormous
+numerical data.
+
+I will identify important patterns, trends, and connections across many
+disaster categories using structured exploratory data analysis (EDA).
+Also get insights information through data driven approach and develop
+more visualize data to improve emergency response plans, risk mitigation
+techniques and disaster preparedness. So data driven insights are
+essential for identifying susceptible areas and allocating resources as
+emergency needed.
+
+# Data Source
+
+Original data source from www.kaggle.com and raw data source from
+project github repository
+[link](https://raw.githubusercontent.com/CandySoftInc/DATA607-Final-Project/refs/heads/main/world_wide_disaster_events_2025.csv).
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE, 
+                      fig.width = 7, fig.height = 4.5, dpi = 120)
+
+required <- c("tidyverse", "lubridate", "scales", "knitr")
+missing <- required[!(required %in% rownames(installed.packages()))]
+if (length(missing)) install.packages(missing)
+
+library(tidyverse)
+library(lubridate)
+library(scales)
+library(knitr)
+
+options(scipen = 999)
+```
+
+```{r load, echo=FALSE, results='hide'}
+data_file <- "world_wide_disaster_events_2025.csv"
+disasters <- read.csv(data_file, stringsAsFactors = TRUE)
+disasters$date <- as.Date(as.character(disasters$date))
+disasters$major <- factor(disasters$is_major_disaster, levels = c(0, 1),
+                          labels = c("Not major", "Major"))
+str(disasters)
+```
+
+# Variables
+
+| Role | Variable | Type | Meaning |
+|----|----|----|----|
+| Dependent (Y) | `estimated_economic_loss_usd` | Numeric | Estimated loss in US dollars |
+| Independent (X1) | `severity_level` | Ordinal, 1 to 10 (treated as numeric) | Severity of the event |
+| Independent (X2) | `affected_population` | Numeric | People affected |
+| Independent (X3) | `infrastructure_damage_index` | Numeric, 0 to 1 | Infrastructure damage |
+| Independent (X4) | `response_time_hours` | Numeric | Hours until response |
+| Grouping (t-test) | `major` | Categorical | Major or not major |
+
+# Dataset overview
+
+```{r, echo=FALSE}
+events <- read_csv(data_file, show_col_types = FALSE) |>
+  mutate(
+    date = as.Date(date),
+    disaster_type = factor(disaster_type),
+    location = factor(location),
+    aid_provided = factor(aid_provided, levels = c("No", "Yes")),
+    is_major_disaster = as.logical(is_major_disaster)
+  )
+
+overview <- tibble(
+  Measure = c(
+    "Number of events",
+    "Number of variables",
+    "Earliest event date",
+    "Latest event date",
+    "Total affected population",
+    "Total estimated economic loss",
+    "Average severity",
+    "Average response time (hours)"
+  ),
+  Value = c(
+    nrow(events),
+    ncol(events),
+    format(min(events$date, na.rm = TRUE), "%Y-%m-%d"),
+    format(max(events$date, na.rm = TRUE), "%Y-%m-%d"),
+    comma(sum(events$affected_population, na.rm = TRUE)),
+    dollar(sum(events$estimated_economic_loss_usd, na.rm = TRUE)),
+    round(mean(events$severity_level, na.rm = TRUE), 2),
+    round(mean(events$response_time_hours, na.rm = TRUE), 2)
+  )
+)
+kable(overview, caption = "Dataset overview")
+
+```
+
+# Summary statistics
+
+```{r summary}
+num_vars <- c("estimated_economic_loss_usd", "severity_level", "affected_population",
+              "infrastructure_damage_index", "response_time_hours")
+
+describe <- function(x) c(n = length(x), mean = mean(x), sd = sd(x), min = min(x),
+                          Q1 = unname(quantile(x, 0.25)), median = median(x),
+                          Q3 = unname(quantile(x, 0.75)), max = max(x))
+knitr::kable(t(sapply(disasters[num_vars], describe)), digits = 2)
+
+table(disasters$disaster_type)
+table(disasters$location)
+table(disasters$aid_provided)
+table(disasters$major)
+
+aggregate(estimated_economic_loss_usd ~ disaster_type, data = disasters,
+          FUN = function(x) c(mean = mean(x), median = median(x)))
+```
+
+# Economic Loss
+
+```{r economic loss by disaster type}
+ggplot(events,
+       aes(x = reorder(disaster_type, estimated_economic_loss_usd, FUN = median),
+           y = estimated_economic_loss_usd)) +
+  geom_boxplot(outlier.alpha = 0.2) +
+  scale_y_continuous(labels = dollar_format()) +
+  labs(
+    title = "Estimated Economic Loss by Disaster Type",
+    x = "Disaster Type",
+    y = "Estimated Economic Loss (USD)"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 35, hjust = 1))
+```
+
+# Response Time and Affected Population
+
+```{r response}
+ggplot(events,
+       aes(x = response_time_hours,
+           y = affected_population,
+           color = is_major_disaster)) +
+  geom_point(alpha = 0.35) +
+  scale_y_continuous(labels = comma) +
+  labs(
+    title = "Response Time vs. Affected Population",
+    x = "Response Time (hours)",
+    y = "Affected Population",
+    color = "Major Disaster"
+  ) +
+  theme_minimal()
+```
+
+# Geographic Distribution
+
+```{r geography}
+ggplot(events, aes(x = longitude, y = latitude, color = disaster_type)) +
+  geom_point(alpha = 0.35, size = 1.2) +
+  coord_fixed() +
+  labs(
+    title = "Geographic Distribution of Disaster Events",
+    x = "Longitude",
+    y = "Latitude",
+    color = "Disaster Type"
+  ) +
+  theme_minimal()
+```
+
+# Summary by Disaster Type
+
+```{r type-summary}
+summary_by_type <- events |>
+  group_by(disaster_type) |>
+  summarise(
+    Events = n(),
+    Avg_Severity = mean(severity_level, na.rm = TRUE),
+    Total_Affected = sum(affected_population, na.rm = TRUE),
+    Total_Loss_USD = sum(estimated_economic_loss_usd, na.rm = TRUE),
+    Avg_Response_Hours = mean(response_time_hours, na.rm = TRUE),
+    Avg_Damage_Index = mean(infrastructure_damage_index, na.rm = TRUE),
+    Major_Disaster_Rate = mean(is_major_disaster, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  arrange(desc(Total_Loss_USD))
+
+summary_by_type |>
+  mutate(
+    Avg_Severity = round(Avg_Severity, 2),
+    Total_Affected = comma(Total_Affected),
+    Total_Loss_USD = dollar(Total_Loss_USD),
+    Avg_Response_Hours = round(Avg_Response_Hours, 2),
+    Avg_Damage_Index = round(Avg_Damage_Index, 3),
+    Major_Disaster_Rate = percent(Major_Disaster_Rate, accuracy = 0.1)
+  ) |>
+  kable(caption = "Summary by disaster type")
+
+```
+
+# Summary by Location
+
+```{r location-summary}
+summary_by_location <- events |>
+  group_by(location) |>
+  summarise(
+    Events = n(),
+    Total_Affected = sum(affected_population, na.rm = TRUE),
+    Total_Loss_USD = sum(estimated_economic_loss_usd, na.rm = TRUE),
+    Avg_Response_Hours = mean(response_time_hours, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  arrange(desc(Total_Loss_USD))
+
+summary_by_location |>
+  mutate(
+    Total_Affected = comma(Total_Affected),
+    Total_Loss_USD = dollar(Total_Loss_USD),
+    Avg_Response_Hours = round(Avg_Response_Hours, 2)
+  ) |>
+  kable(caption = "Summary by location")
+```
+
+```{r plots}
+hist(disasters$estimated_economic_loss_usd / 1e6, breaks = 40,
+     main = "Distribution of economic loss", xlab = "Loss (million USD)")
+boxplot(estimated_economic_loss_usd / 1e6 ~ major, data = disasters,
+        main = "Loss by disaster category", xlab = "", ylab = "Loss (million USD)")
+
+```
+
+# Research question and hypotheses
+
+**H₀ is the null hypothesis**: the starting assumption that there is
+**no difference or no effect**. You keep it unless the data gives strong
+enough evidence against it.
+
+In this analysis:
+
+- **H₀:** Major and non-major disasters have the **same** mean economic
+  loss.
+
+- **H₁ (alternative hypothesis):** Their mean economic losses are
+  **different**.
+
+**How the decision works:** I compare the p-value with the significance
+level, 0.05.
+
+- If p \< 0.05, I **reject H₀**.
+
+- If p ≥ 0.05, I **fail to reject H₀**. This doesn't prove H₀ is true.
+
+**Research question:** Is the mean estimated economic loss different for
+major disasters than for non-major disasters?
+
+- $H_0: \mu_{major} = \mu_{not\ major}$
+- $H_1: \mu_{major} \neq \mu_{not\ major}$
+- Significance level: $\alpha = 0.05$
+
+**Research outcome:** major disasters averaged about \$7.42M in loss and
+non-major ones about \$3.11M. The p-value was below 0.001, so I **reject
+H₀**: mean economic loss differs significantly between the two groups.
+
+# Hypothesis test
+
+Welch's test is used because it does not assume equal variances. The
+events are assumed to be independent, and both groups are large.
+
+```{r ttest}
+tt <- t.test(estimated_economic_loss_usd ~ major, data = disasters)
+tt
+
+# Effect size (Cohen's d)
+g <- split(disasters$estimated_economic_loss_usd, disasters$major)
+n1 <- length(g[["Major"]]); n0 <- length(g[["Not major"]])
+pooled_sd <- sqrt(((n1 - 1) * var(g[["Major"]]) + (n0 - 1) * var(g[["Not major"]])) / (n1 + n0 - 2))
+(mean(g[["Major"]]) - mean(g[["Not major"]])) / pooled_sd
+```
+
+**Conclusion:** p \< 0.001, so we reject $H_0$. Major disasters average
+about \$7.42 million in loss and non-major disasters about \$3.11
+million, a difference of about \$4.31 million (95% CI about \$4.22 to
+\$4.40 million). Cohen's d is about 1.46, a large effect.
+
+Note that the major flag is almost entirely determined by severity (7
+and above), so this result is closely tied to the severity relationship
+below.
+
+# Correlation
+
+```{r correlation}
+cor_matrix <- cor(disasters[num_vars])
+round(cor_matrix, 3)
+
+# Significance of each predictor's correlation with loss
+results <- lapply(num_vars[-1], function(v) {
+  ct <- cor.test(disasters[[v]], disasters$estimated_economic_loss_usd)
+  data.frame(variable = v, r = unname(ct$estimate), p_value = ct$p.value)
+})
+do.call(rbind, results)
+```
+
+```{r heatmap, fig.height = 6}
+short <- c("Loss", "Severity", "Population", "Infra damage", "Response time")
+k <- length(short)
+par(mar = c(7, 7, 3, 1))
+image(1:k, 1:k, cor_matrix[, k:1], zlim = c(-1, 1), axes = FALSE, xlab = "", ylab = "",
+      col = hcl.colors(50, "Blue-Red 3"), main = "Correlation matrix")
+axis(1, 1:k, short, las = 2)
+axis(2, 1:k, rev(short), las = 2)
+for (i in 1:k) for (j in 1:k) text(i, k + 1 - j, sprintf("%.2f", cor_matrix[i, j]))
+```
+
+Loss is strongly correlated with affected population (r = 0.77), then
+severity (r = 0.68) and infrastructure damage (r = 0.46). Response time
+has essentially no correlation (r = -0.003, p = 0.71). Correlation does
+not show causation.
+
+# Simple linear regression
+
+Model: $Loss = \beta_0 + \beta_1 \times Severity + \varepsilon$
+
+```{r simple}
+simple <- lm(estimated_economic_loss_usd ~ severity_level, data = disasters)
+summary(simple)
+confint(simple)
+
+plot(jitter(disasters$severity_level), disasters$estimated_economic_loss_usd / 1e6,
+     pch = 16, cex = 0.3, col = rgb(0, 0, 0, 0.15),
+     xlab = "Severity level", ylab = "Loss (million USD)", main = "Loss vs severity")
+abline(coef(simple) / 1e6, col = "red", lwd = 2)
+```
+
+Each one-level increase in severity is associated with about \$858,000
+more loss on average (p \< 0.001). Severity alone explains about 46% of
+the variation in loss.
+
+# Multiple linear regression
+
+Model:
+$Loss = \beta_0 + \beta_1 Severity + \beta_2 Population + \beta_3 Infrastructure + \beta_4 ResponseTime + \varepsilon$
+
+```{r multiple}
+multiple <- lm(estimated_economic_loss_usd ~ severity_level + affected_population +
+                 infrastructure_damage_index + response_time_hours, data = disasters)
+summary(multiple)
+confint(multiple)
+
+# Multicollinearity: variance inflation factors
+predictors <- num_vars[-1]
+round(diag(solve(cor(disasters[predictors]))), 2)
+```
+
+The model explains about 60% of the variation. Only **affected
+population** is significant (about \$173 per additional person, holding
+the others constant).
+
+Severity is significant on its own but not here (p = 0.21). Severity and
+affected population are highly correlated (r = 0.875), so severity adds
+little once population is known. Its VIF is about 5.1, which signals
+moderate multicollinearity.
+
+# Comparison of simple and multiple regression
+
+The simple model is nested inside the multiple model, so a partial
+F-test applies.
+
+- $H_0: \beta_2 = \beta_3 = \beta_4 = 0$ (the extra predictors add
+  nothing)
+- $H_1$: at least one of them is not zero
+
+```{r compare}
+anova(simple, multiple)
+
+rmse <- function(m) sqrt(mean(residuals(m)^2))
+comparison <- data.frame(
+  Model  = c("Simple", "Multiple"),
+  R2     = c(summary(simple)$r.squared, summary(multiple)$r.squared),
+  Adj_R2 = c(summary(simple)$adj.r.squared, summary(multiple)$adj.r.squared),
+  RMSE   = c(rmse(simple), rmse(multiple)),
+  AIC    = AIC(simple, multiple)$AIC,
+  BIC    = BIC(simple, multiple)$BIC
+)
+knitr::kable(comparison, digits = 3)
+```
+
+The partial F-test is significant (F about 2271, p \< 0.001). The
+multiple model has higher adjusted R-squared (0.597 vs 0.460) and lower
+RMSE, AIC and BIC, so it fits better. The gain comes mainly from
+affected population.
+
+# Model diagnostics
+
+```{r diagnostics, fig.height = 7}
+par(mfrow = c(2, 2))
+plot(multiple, pch = 16, cex = 0.3)
+par(mfrow = c(1, 1))
+sum(fitted(multiple) < 0) # impossible negative predictions
+```
+
+The residual spread grows as the fitted value grows
+(heteroscedasticity), and the model predicts a negative loss for some
+events. The coefficient estimates describe the average trend, but the
+reported standard errors and p-values should be read with caution. A log
+transformation or a generalized linear model would be a sensible next
+step.
+
+# Keypoints of this project
+
+| Item | Result |
+|----|----|
+| Dependent | Estimated loss in US dollars |
+| Independent variable | Severity level, affected population, infrastructure damage index, response time |
+| Research Question | Does mean economic loss differ between major and non-major disasters? |
+| Hypothesis test | \$7.42M vs \$3.11M, p \< 0.001, so reject H₀ |
+| Correlation with loss | Population 0.77, severity 0.68, infrastructure 0.46, response time about 0 |
+| Simple regression (severity) | About \$858K more loss per severity level, R² = 0.46 |
+| Multiple regression (four predictors) | R² = 0.60; only affected population is significant |
+| Simple vs Multiple | Multiple fits better (partial F-test, p \< 0.001) |
+|  |  |
+
+# Conclusion
+
+- Major disasters have significantly higher mean economic loss.
+- Affected population is the strongest predictor of loss.
+- Multiple regression fits better than simple regression.
+- Response time shows no meaningful relationship with loss.
+
+# Reproducibility
+
+The report is generated from `world_wide_disaster_events_2025.csv` using
+the R code embedded in this document. To reproduce it in RStudio:
+
+```{r reproduce, eval=FALSE}
+rmarkdown::render("disaster_analysis.Rmd")
+```
